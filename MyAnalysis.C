@@ -61,18 +61,63 @@ float getDNNscore(TMatrixF W1, TMatrixF W2, TMatrixF W3, TMatrixF W4, TVectorF b
    return score;
 }
 
+// 점 (x0,y0,z0)에서 방향 (px,py,pz)로 직진하는 광자가
+//       반지름 R 원통(x² + y² = R²)에 닿는 점 (X,Y,Z)를 구한다.
+//       못 찾으면 X = Y = Z = 0.
 void intersectPoint(double x0, double y0, double z0, double px, double py, double pz, double R,
-                      double& X, double& Y, double& Z)
+                    double& X, double& Y, double& Z)
 {
-   X = Y = Z = 0.;
-   double disc = px*px*py*py*R*R + py*py*py*py*R*R - py*py*py*py*x0*x0 + 2.0*px*py*py*py*x0*y0 - px*px*py*py*y0*y0;
-   if (!(disc > 0.0)) return;
-   double sq = sqrt(disc) / (px*px + py*py);
-   double base = (-px*py*x0 + px*px*y0) / (px*px + py*py);
-   double y1 = base - sq, x1 = x0 + (px/py)*(y1 - y0), z1 = z0 + (pz/py)*(y1 - y0);
-   double y2 = base + sq, x2 = x0 + (px/py)*(y2 - y0), z2 = z0 + (pz/py)*(y2 - y0);
-   if ((z1 - z0)*pz > 0.0)      { X = x1; Y = y1; Z = z1; }
-   else if ((z2 - z0)*pz > 0.0) { X = x2; Y = y2; Z = z2; }
+   // set X,Y,Z = 0 (return value)
+   X = 0.;
+   Y = 0.;
+   Z = 0.;
+
+   // define slope
+   if (py == 0.0 || x0*x0 + y0*y0 >= R*R) return;
+   // x = x0 + px*t, y = y0 + py*t, z = z0 + pz*t
+   // let t = (y-y0)/py 
+   double kx = px / py;      // x 기울기
+   double kz = pz / py;      // z 기울기
+
+   //   x 에 대해서 t 를 kx,k 이용해서 정리하면
+   
+   //   x = x0 + kx*(y - y0)
+   //   x = x0 + kx*y - kx*y0
+   //   x = (x0 - kx*y0) + kx*y
+   double c = x0 - kx*y0;
+   //   x = c + kx*y
+
+   //   x² + y² = R² ECAL 원통 조건이고 x 를 위의 식으로 변환하면
+   //   (c + kx*y)² + y² = R², 왼쪽 제곱항 풀면
+   //   (c + kx*y)² = c² + 2*c*kx*y + kx²*y² 이고 이후 y 에 대한 2차방정식으로 정리하면
+   //   (1 + kx²)*y² + (2*c*kx)*y + (c² - R²) = 0, 각 차수 항을 
+   //    \_______/      \_____/      \_____/
+   //        A             B            C       로 정리하면
+   double A = 1.0 + kx*kx;
+   double B = 2.0*c*kx;
+   double C = c*c - R*R;
+
+   // 2차방정식의 판별식 사용하면
+   //   D = B^2 - 4AC
+   //   D > 0  → 교점 2개
+   //   D ≤ 0  → 교점 없음(또는 접함) → 종료
+   double D = B*B - 4.0*A*C;
+   if (!(D > 0.0)) return;
+
+   //   y = (-B ± sqrt(D)) / (2A) 2개의 해가 생기므로
+   double sqrtD = sqrt(D);
+   double y1 = (-B - sqrtD) / (2.0*A);   // 작은 쪽 그리고
+   double y2 = (-B + sqrtD) / (2.0*A);   // 큰 쪽 정의하고
+
+   // 두 해 중 진행 방향(t > 0)인 것 선택
+   //   t = (y - y0)/py,  생성점이 안쪽이면 두 t의 부호가 반대 → 하나만 양수
+   double t1 = (y1 - y0) / py;
+   double y  = (t1 > 0.0) ? y1 : y2;   // t1이 음수면 y2 쪽이 양수
+
+   // 선택한 y 로 교점의 x, z 계산
+   X = x0 + kx*(y - y0);
+   Y = y;
+   Z = z0 + kz*(y - y0);
 }
 
 const double EB_R = 129.7;
@@ -264,7 +309,7 @@ void MyAnalysis::Loop(const char* outName)
          }
          bool one2one = dR[0][0] < dR[0][1] && dPt[0][0] < dPt[0][1];
          bool cross   = !one2one && dR[0][1] < dR[0][0] && dPt[0][1] < dPt[0][0];
-         pho1isDelayedPhoton = (one2one || cross) ? 1 : 0;
+         pho1isDelayedPhoton = ((one2one || cross) && dR[1][0] != 999.) ? 1 : 0;   // gen1 교점 실패 시 제외
          if (one2one || cross) {
             int g = gIdx[one2one ? 0 : 1];                           
             R1 = std::sqrt(GenPart_vx[g]*GenPart_vx[g] + GenPart_vy[g]*GenPart_vy[g]);
