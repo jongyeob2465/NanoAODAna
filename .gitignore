@@ -1,0 +1,11 @@
+*.root
+*.pptx
+*.pth
+*.csv
+bakcup/
+backup/
+*.bak_*
+*.so
+*.d
+*.pcm
+*_ACLiC_dict*
